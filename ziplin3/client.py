@@ -23,7 +23,7 @@ import getpass
 
 __root__ = Path(__file__).parent
 
-def log (*stdout: any, header:str='', log_path: PosixPath|str|None=None, 
+def log (*stdout: "any", header:str='', log_path: PosixPath|str|None=None, 
          verbose: bool=True, end='\n') -> None:
 
     '''
@@ -140,9 +140,7 @@ class client (paramiko.SSHClient):
         # if not self.cache_dir.exists():
         #     self.cache_dir.mkdir()
     
-    def backup (self, origin_path: str|PosixPath, target_path: str|PosixPath, 
-                compress: bool=False, compress_format: str='zip', clean_artifacts: bool=False, 
-                force: bool=False, verbose: bool=True, log_path: PosixPath|str|None=None) -> None:
+    def backup (self, origin_path: str|PosixPath, target_path: str|PosixPath, compress: bool=False, compress_format: str='zip', clean_artifacts: bool=False, force: bool=False, verbose: bool=True, log_path: PosixPath|str|None=None) -> None:
 
         '''
         Backups the origin path (host) which points at a file or directory, to target
@@ -189,9 +187,10 @@ class client (paramiko.SSHClient):
             if ext in origin_path.name:
                 is_archive = True
                 break
-        
-        # for both cases (file, or dir) create an archive
-        # if compression is enabled
+
+        # If the origin is not a zip already,
+        # check if compression is enblled.
+        # If so, for both cases (file, or dir) create an archive.
         if compress and not is_archive:
             # get the zip path and verbose
             zipPath = origin_path.parent.joinpath( origin_path.name + '.zip' )
@@ -210,19 +209,19 @@ class client (paramiko.SSHClient):
         except:
             print_exc()
 
-        # remove the zip if it was compressed
+        # Remove the origin folder if it was compressed.
         if compress and not is_archive and origin_path.exists():
             origin_path.unlink()
 
         # determine backup time
-        dt = datetime.now() - start_ts
+        timestamp =  (datetime.min + (datetime.now() - start_ts)).strftime("%H:%M:%S")
         compressed = size_format(self.compressed_size)
         copied = size_format(self.copied_size)
         checked = size_format(self.checked_size)
         total = size_format(self.total_backup_size)
 
         # output
-        log(f'\n\nBackup time: {str(dt)}', header='info', verbose=verbose, log_path=log_path)
+        log(f'\n\nBackup time: {timestamp}', header='info', verbose=verbose, log_path=log_path)
         log(f'Backup size   : {total[0]} {total[1].upper()} ', header='info', verbose=verbose, log_path=log_path)
         log(f'Compressed    : {compressed[0]} {compressed[1].upper()} ', header='info', verbose=verbose, log_path=log_path) if compress else None
         log(f'Checked       : {checked[0]} {checked[1].upper()}', header='info', verbose=verbose, log_path=log_path)
@@ -270,8 +269,7 @@ class client (paramiko.SSHClient):
         
                 return hashlib.file_digest(file, 'md5').hexdigest()
 
-    def clean_artifacts (self, target_path: str|PosixPath, local_dirs: list[str], 
-                         local_files: list[str], verbose: bool=True, log_path: PosixPath|str|None=None) -> None:
+    def clean_artifacts (self, target_path: str|PosixPath, local_dirs: list[str], local_files: list[str], verbose: bool=True, log_path: PosixPath|str|None=None) -> None:
 
         '''
         Will clear all artifacts in provided target_path which are not tracked in corresponding origin_path at the same depth correspondingly.
@@ -285,9 +283,10 @@ class client (paramiko.SSHClient):
         local_files         list of expected local files in corr. origin branch
         '''
 
-        remote_names = self.sftp.listdir(target_path.as_posix()) if self.ssh_enabled else os.listdir(target_path)
+        # Gather all target filenames
+        target_names = self.sftp.listdir(target_path.as_posix()) if self.ssh_enabled else os.listdir(target_path)
                     
-        for base_name in remote_names:
+        for base_name in target_names:
             
             if base_name in local_files or base_name in local_dirs:
                 continue
@@ -456,8 +455,7 @@ class client (paramiko.SSHClient):
         
         return False
 
-    def send (self, origin_path: str|PosixPath, target_path: str|PosixPath, 
-              force: bool=False, clean_artifacts: bool=False, verbose: bool=True, log_path: PosixPath|str|None=None) -> None:
+    def send (self, origin_path: str|PosixPath, target_path: str|PosixPath, force: bool=False, clean_artifacts: bool=False, verbose: bool=True, log_path: PosixPath|str|None=None) -> None:
 
         '''
         Sends a file or whole directory at origin into a directory at target_path.
@@ -494,9 +492,6 @@ class client (paramiko.SSHClient):
                     self.sftp.mkdir(target_final.as_posix())
                 else:
                     os.mkdir(str(target_final))
-
-            # override the current target_path with the new base name
-            target_path = target_final
             
             for _, dirs, files in os.walk(str(origin_path.absolute())):
                 
@@ -505,18 +500,18 @@ class client (paramiko.SSHClient):
 
                     # file has an extension already!
                     file_path = origin_path.joinpath(file)
-                    self.send_file(file_path, target_path, force=force, verbose=verbose, log_path=log_path)
+                    self.send_file(file_path, target_final, force=force, verbose=verbose, log_path=log_path)
 
                 # next recurse for directories
                 for dir in dirs:
 
                     dir_path = origin_path.joinpath(dir)
-                    self.send(dir_path, target_path, verbose=verbose, log_path=log_path)
+                    self.send(dir_path, target_final, verbose=verbose, log_path=log_path)
 
                 # cleaning
                 if clean_artifacts:
 
-                    self.clean_artifacts(target_path, dirs, files, log_path=log_path)
+                    self.clean_artifacts(target_final, dirs, files, log_path=log_path)
 
                 # stop the loop after one iteration
                 return
@@ -530,8 +525,7 @@ class client (paramiko.SSHClient):
         if self.ssh_enabled:
             self.sftp = self.sftp.close() if self.sftp else None
 
-    def send_file (self, origin_path: str|PosixPath, target_path: str|PosixPath, 
-                  force: bool=False, verbose: bool=True, log_path: PosixPath|str|None=None) -> None:
+    def send_file (self, origin_path: str|PosixPath, target_path: str|PosixPath, force: bool=False, verbose: bool=True, log_path: PosixPath|str|None=None) -> None:
 
         '''
         Sends a file from origin_path to target_path.
