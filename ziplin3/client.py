@@ -175,7 +175,7 @@ class client (paramiko.SSHClient):
 
         # Convert paths to posix
         origin_path = Path(origin_path)
-        target_path = PurePosixPath(target_path) # Unix conform path ending, assuming the target could be a Linux system
+        target_path = PurePosixPath(target_path) # Unix conform path ending, assuming the target could be a Linux system.
 
         # determine the total size of the origin
         self.total_backup_size = self.get_size(origin_path)
@@ -525,7 +525,7 @@ class client (paramiko.SSHClient):
                 # Stop the loop after one iteration
                 return
 
-        # Here origin_path is pointing at a single file
+        # Here origin_path is pointing at a single file or archive
         elif origin_path.is_file():
 
             self.send_file(origin_path, target_path, force=force, verbose=verbose, log_path=log_path)
