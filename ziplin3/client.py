@@ -121,6 +121,7 @@ class client (paramiko.SSHClient):
         self.total_backup_size = 0
         self.compressed_size = 0
         self.files_sent = 0
+        self.files_checked = 0
         self.checked_size = 0
         self.copied_size = 0      # actually copied size
         self.cleaned = 0
@@ -169,12 +170,12 @@ class client (paramiko.SSHClient):
         
         log(f'start backup {origin_path} ---> {self.host}:{target_path}', verbose=False, log_path=log_path)
 
-        # reset values
-        self.copied_size = self.checked_size = self.files_sent = self.cleaned = 0
+        # Reset globals
+        self.copied_size = self.checked_size = self.files_sent = self.files_checked = self.cleaned = 0
 
-        # convert paths to posix
+        # Convert paths to posix
         origin_path = Path(origin_path)
-        target_path = PurePosixPath(target_path)
+        target_path = PurePosixPath(target_path) # Unix conform path ending, assuming the target could be a Linux system
 
         # determine the total size of the origin
         self.total_backup_size = self.get_size(origin_path)
@@ -219,13 +220,15 @@ class client (paramiko.SSHClient):
         total = size_format(self.total_backup_size)
 
         # output
-        log(f'\n\nBackup time: {timestamp}', header='info', verbose=verbose, log_path=log_path)
-        log(f'Backup size   : {total[0]} {total[1].upper()} ', header='info', verbose=verbose, log_path=log_path)
-        log(f'Compressed    : {compressed[0]} {compressed[1].upper()} ', header='info', verbose=verbose, log_path=log_path) if compress else None
-        log(f'Checked       : {checked[0]} {checked[1].upper()}', header='info', verbose=verbose, log_path=log_path)
-        log(f'Copied        : {copied[0]} {copied[1].upper()}', header='info', verbose=verbose, log_path=log_path)
-        log(f'Files sent    : {self.files_sent}', header='info')
-        log(f'Files cleaned : {self.cleaned}', header='info') if clean_artifacts else None
+        log(f'──────────────────── Backup Summary ────────────────────', verbose=verbose, log_path=log_path)
+        log(f'Backup time   : {timestamp}', verbose=verbose, log_path=log_path)
+        log(f'Backup size   : {total[0]} {total[1].upper()} ', verbose=verbose, log_path=log_path)
+        log(f'Compressed    : {compressed[0]} {compressed[1].upper()} ', verbose=verbose, log_path=log_path) if compress else None
+        log(f'Checked size  : {checked[0]} {checked[1].upper()}', verbose=verbose, log_path=log_path)
+        log(f'Copied size   : {copied[0]} {copied[1].upper()}', verbose=verbose, log_path=log_path)
+        log(f'Files checked : {self.files_checked}')
+        log(f'Files copied  : {self.files_sent}')
+        log(f'Files removed : {self.cleaned}') if clean_artifacts else None
 
         if self.files_sent:
             log(header=f'🏁 successfully backed up {origin_path.name}.', verbose=verbose, log_path=log_path)
@@ -292,27 +295,31 @@ class client (paramiko.SSHClient):
             
             # otherwise delete file or folder if not in origin dirs or files
             node = target_path.joinpath(base_name)
-            
+            dispose_path = None
             self.cleaned += 1
 
             if self.ssh_enabled:
-
+                dispose_path = node.as_posix()
                 try: # file
-                    self.sftp.remove(node.as_posix())
+                    self.sftp.remove(dispose_path)
                 except IOError: # directory
-                    self.sftp.rmdir(node.as_posix())
+                    self.sftp.rmdir(dispose_path)
             
             else:
                 
                 if isinstance(node, PurePosixPath):
-                    node_path_str = str(node)
+                    dispose_path = str(node)
                 elif isinstance(node, Path):
-                    node_path_str = str(node.absolute())  # Use absolute for Path
-                
-                if os.path.isdir(node_path_str):
-                    os.rmdir(node_path_str)
+                    dispose_path = str(node.absolute())  # Use absolute for Path
                 else:
-                    os.remove(node_path_str)
+                    dispose_path = str(node)
+                
+                if os.path.isdir(dispose_path):
+                    os.rmdir(dispose_path)
+                else:
+                    os.remove(dispose_path)
+
+            log(f'\033[91mClean up artifact: {dispose_path} ─────────> ❌\033[0m', header=self.format_progress(), verbose=verbose, log_path=log_path)
 
     def compress (self, path: str|PosixPath, format: str='zip') -> None:
 
@@ -512,6 +519,9 @@ class client (paramiko.SSHClient):
 
                     self.clean_artifacts(target_final, dirs, files, log_path=log_path)
 
+                # Increment checked file counter
+                self.files_checked += 1
+
                 # Stop the loop after one iteration
                 return
 
@@ -558,14 +568,14 @@ class client (paramiko.SSHClient):
         
         # check if there is a difference in origin and target
         if self.is_identical(origin_path, target_path, self.ssh_enabled, force):
-            log(f'{target_path} is already up-to-date with origin.', header=self.format_progress(), verbose=verbose, log_path=log_path, end='\r')
+            log(f'{target_path} is already up-to-date with origin.', header=self.format_progress(), verbose=verbose, log_path=log_path)
             return
 
         # try to copy
         try:
 
             # continue otherwise with sending
-            log(f'{origin_path}', header=self.format_progress(), verbose=verbose, end='\r')
+            log(f'{origin_path}', header=self.format_progress(), verbose=verbose)
 
             if self.ssh_enabled:
                 # move remotely if client.ssh was called apriori
@@ -574,7 +584,7 @@ class client (paramiko.SSHClient):
                 # move file locally
                 shutil.copyfile(str(origin_path), str(target_path))
             if verbose: 
-                log(f'{origin_path} ---> {self.host}:{target_path}', verbose=False, log_path=log_path)
+                log(f'\033[92m{origin_path} ─────────> {self.host}:{target_path}\033[0m', header=self.format_progress(), verbose=verbose, log_path=log_path)
             
             # close the sftp if one-time use
             if one_time_sftp:
@@ -588,7 +598,7 @@ class client (paramiko.SSHClient):
 
         except Exception as e:
                 
-            log(f'{origin_path} ---> {self.host}:{target_path}:', e, header='error', verbose=False, log_path=log_path)
+            log(f'{origin_path} ─────────> {self.host}:{target_path}:', e, header='error', verbose=False, log_path=log_path)
             
     def ssh (self, user: str, host: str, password: str|None=None, ssh_path: str|PosixPath|None=None, port: int=22) -> None:
         
