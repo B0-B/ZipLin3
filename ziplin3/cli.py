@@ -40,8 +40,11 @@ def interface (args: argparse.Namespace) -> None:
     if args.log:
         logging = args.log
 
+    # Keep origin file
+    keep_source = args.keep_source
+
     # start backup    
-    zl.backup(args.origin, args.target, args.c, args.compression_format, args.a, args.f, log_path=logging)
+    zl.backup(args.origin, args.target, args.c, args.compression_format, keep_source, args.a, args.f, log_path=logging)
 
 
 
@@ -68,8 +71,9 @@ if __name__ == '__main__':
     # backup options
     parser.add_argument('-c', action='store_true', help="Enable compression.")
     parser.add_argument('--compression_format', help="Enable compression. Only needed if compression is enabled.", default='zip')
-    parser.add_argument('-a', action='store_true', help="Will delete all artifact files during backup.")
-    parser.add_argument('-f', action='store_true', help="Forces a copy of every file, regardless of redundance.")
+    parser.add_argument('--keep_source', action='store_true', help="Will keep the origin source (file or folder) if compression is enabled. Otherwise, the origin will be deleted after corr. archive was created.", default=True)
+    parser.add_argument('-a', action='store_true', help="Will delete all artifact files during backup.", default=False)
+    parser.add_argument('-f', action='store_true', help="Forces a copy of every file, regardless of redundance.", default=False)
     parser.add_argument('-l', '--log', help='Optional path to logging file.')
 
 

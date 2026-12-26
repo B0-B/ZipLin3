@@ -9,22 +9,17 @@ compression, zip is superior for cross-platform compatibility.
 
 import os
 import json
-import base64
 import paramiko
 from pathlib import PosixPath, PurePosixPath, Path
 from time import sleep
-from cryptography.fernet import Fernet
 from traceback import print_exc
-from time import time
-from datetime import datetime, timedelta
+from datetime import datetime
 import shutil
 import hashlib
-import getpass
 
 __root__ = Path(__file__).parent
 
-def log (*stdout: "any", header:str='', log_path: PosixPath|str|None=None, 
-         verbose: bool=True, end='\n') -> None:
+def log (*stdout: "any", header:str='', log_path: PosixPath|str|None=None, verbose: bool=True, end='\n') -> None:
 
     '''
     Global logging function.
@@ -104,6 +99,8 @@ def weekday_to_int (weekday: str) -> int:
         return 5
     elif 'sun' in weekday:
         return 6
+    else:
+        raise ValueError("weekday index out of range.")
 
 class client (paramiko.SSHClient):
 
@@ -140,7 +137,7 @@ class client (paramiko.SSHClient):
         # if not self.cache_dir.exists():
         #     self.cache_dir.mkdir()
     
-    def backup (self, origin_path: str|PosixPath, target_path: str|PosixPath, compress: bool=False, compress_format: str='zip', clean_artifacts: bool=False, force: bool=False, verbose: bool=True, log_path: PosixPath|str|None=None) -> None:
+    def backup (self, origin_path: str|PosixPath, target_path: str|PosixPath, compress: bool=False, compress_format: str='zip', keep_source: bool=True, clean_artifacts: bool=False, force: bool=False, verbose: bool=True, log_path: PosixPath|str|None=None) -> None:
 
         '''
         Backups the origin path (host) which points at a file or directory, to target
@@ -161,6 +158,7 @@ class client (paramiko.SSHClient):
                             Note: Although RAR is faster for large file 
                             compression, zip is superior for 
                             cross-platform compatibility.
+        keep_source         (Only usable with compression) If to keep the origin file/folder after compression. Default is True.
         clean_artifacts     will clear all artifacts in provided target_path 
                             which are not tracked in corresponding origin_path.
         force               if enabled will ignorantly copy everything
@@ -205,12 +203,12 @@ class client (paramiko.SSHClient):
         # backup
         try:
             # sends all contents in origin_path recursively into target_path
-            self.send(origin_path, target_path, force, clean_artifacts, verbose, log_path=log_path)
+            self.synchronize(origin_path, target_path, force, clean_artifacts, verbose, log_path=log_path)
         except:
             print_exc()
 
         # Remove the origin folder if it was compressed.
-        if compress and not is_archive and origin_path.exists():
+        if not keep_source and compress and not is_archive and origin_path.exists():
             origin_path.unlink()
 
         # determine backup time
@@ -283,9 +281,10 @@ class client (paramiko.SSHClient):
         local_files         list of expected local files in corr. origin branch
         '''
 
+        
         # Gather all target filenames
         target_names = self.sftp.listdir(target_path.as_posix()) if self.ssh_enabled else os.listdir(target_path)
-                    
+        
         for base_name in target_names:
             
             if base_name in local_files or base_name in local_dirs:
@@ -293,7 +292,7 @@ class client (paramiko.SSHClient):
             
             # otherwise delete file or folder if not in origin dirs or files
             node = target_path.joinpath(base_name)
-            log(f'clean artifact: {node.as_posix()}', verbose=verbose, log_path=log_path, end='\r')
+            
             self.cleaned += 1
 
             if self.ssh_enabled:
@@ -455,12 +454,12 @@ class client (paramiko.SSHClient):
         
         return False
 
-    def send (self, origin_path: str|PosixPath, target_path: str|PosixPath, force: bool=False, clean_artifacts: bool=False, verbose: bool=True, log_path: PosixPath|str|None=None) -> None:
+    def synchronize (self, origin_path: str|PosixPath, target_path: str|PosixPath, force: bool=False, clean_artifacts: bool=False, verbose: bool=True, log_path: PosixPath|str|None=None) -> None:
 
         '''
-        Sends a file or whole directory at origin into a directory at target_path.
-        If client.ssh was called beforehand, the target_path will
-        be assumed to be located on the remote system.
+        Syncs a file or whole directory at origin with target file/directory at target_path.
+        If client.ssh was called beforehand, the target_path will be assumed to be located on the remote system.
+        This method recursively iterates through directory tree and for each file call self.send_file.
 
         [Parameter]
 
@@ -468,7 +467,7 @@ class client (paramiko.SSHClient):
         target_path         destination directory path as string or posix
         force               if enabled will always send the file
         clean_artifact      if enabled will remove all files in target which are not 
-                            tracked in origin
+                            tracked in origin anymore
         verbose             if enabled will log process in shell
         '''
 
@@ -483,10 +482,10 @@ class client (paramiko.SSHClient):
         # origin_path pointing at directory
         if origin_path.is_dir():
 
-            # apriori check if the target directory exists (as it should not)
-            # if not create it remote or locally
             target_basename = origin_path.name
             target_final = target_path.joinpath(target_basename)
+
+            # If the directory does not exist at destination, create it
             if not self.path_exists(target_final.as_posix(), remote=self.ssh_enabled):
                 if self.ssh_enabled:
                     self.sftp.mkdir(target_final.as_posix())
@@ -494,29 +493,29 @@ class client (paramiko.SSHClient):
                     os.mkdir(str(target_final))
             
             for _, dirs, files in os.walk(str(origin_path.absolute())):
-                
-                # send all files in current pointer directory
+
+                # Send all files in current pointer directory
                 for file in files:
 
                     # file has an extension already!
                     file_path = origin_path.joinpath(file)
                     self.send_file(file_path, target_final, force=force, verbose=verbose, log_path=log_path)
 
-                # next recurse for directories
+                # Repeat for all directories
                 for dir in dirs:
 
                     dir_path = origin_path.joinpath(dir)
-                    self.send(dir_path, target_final, verbose=verbose, log_path=log_path)
+                    self.synchronize(dir_path, target_final, force, clean_artifacts, verbose=verbose, log_path=log_path)
 
-                # cleaning
+                # Cleaning all elements at this directory level
                 if clean_artifacts:
 
                     self.clean_artifacts(target_final, dirs, files, log_path=log_path)
 
-                # stop the loop after one iteration
+                # Stop the loop after one iteration
                 return
 
-        # origin_path pointing at single file
+        # Here origin_path is pointing at a single file
         elif origin_path.is_file():
 
             self.send_file(origin_path, target_path, force=force, verbose=verbose, log_path=log_path)
