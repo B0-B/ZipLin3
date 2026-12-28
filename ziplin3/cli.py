@@ -2,14 +2,14 @@
 
 import argparse
 from pathlib import Path
-from client import client
+from client import Client
 
 
 __root__ = Path(__file__).parent
 
 def interface (args: argparse.Namespace) -> None:
 
-    zl = client()
+    zl = Client()
 
     if not args.target:
         print('No target path provided! Use the flag --target to provide a target path or see the help menu -h.')

@@ -102,7 +102,7 @@ def weekday_to_int (weekday: str) -> int:
     else:
         raise ValueError("weekday index out of range.")
 
-class client (paramiko.SSHClient):
+class Client (paramiko.SSHClient):
 
     def __init__ (self) -> None:
 
@@ -626,6 +626,28 @@ class client (paramiko.SSHClient):
 
             print_exc()
 
+class BackupManager (Client):
+
+    plans_path = __root__.joinpath("plans.json")
+
+    def __init__(self) -> None:
+
+        super().__init__()
+
+        self.plans = self.load_plans()
+
+    def load_plans (self) -> dict:
+        # Init plans storage file
+        if not self.plans_path.exists():
+            with open(self.plans_path, "w+") as f:
+                json.dump({}, f)
+            return {}
+        else:
+            with open(self.plans_path, "r") as f:
+                return json.load(f)
+
+        
+
 class cron:
 
     '''
@@ -764,7 +786,7 @@ class cron:
 
             print_exc()
 
-class CronDaemon (client):
+class CronDaemon (Client):
 
     '''
     A daemon extension for [client] class.

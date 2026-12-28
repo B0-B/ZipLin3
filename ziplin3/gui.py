@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 
 from pathlib import Path
-from client import client
+from client import Client
 from PySide6.QtWidgets import QApplication
 from PySide6.QtWebEngineWidgets import QWebEngineView
 from PySide6.QtWebEngineCore import QWebEngineProfile, QWebEngineSettings
@@ -25,7 +25,9 @@ class _DragBridge(QObject):
         elif event.type() == QEvent.Type.MouseButtonRelease:
             self.owner.custom_mouse_release(event)
         return False
-    
+
+
+
 class GUI:
 
     '''
@@ -41,7 +43,7 @@ class GUI:
         self.height = height
 
         # ---- Load the backend ----
-        self.client = client()
+        self.client = Client()
 
         # ---- Load the interface ----
         self.app = QApplication([])
@@ -59,6 +61,9 @@ class GUI:
         self.view.mousePressEvent = self.custom_mouse_press
         self.view.mouseMoveEvent = self.custom_mouse_move
         self.view.mouseReleaseEvent = self.custom_mouse_release
+
+        # Ensure the top-level window closes when JS calls window.close()
+        self.view.page().windowCloseRequested.connect(self.view.close)
 
         # Tiny bridge to forward Chromium child clicks to your existing methods
         self._drag_bridge = _DragBridge(self, self.view)

@@ -2,8 +2,23 @@
 <html>
     <head>
         <title>ziplin3</title>
+        <script src="utils.js"></script>
+        <link rel="stylesheet" href="./style.css">
+        <link rel="stylesheet" href="./bootstrap_5.3.8.min.css">
     </head>
-    <body>
-        test
+    <body class="d-flex m-0 p-0" style="background-color: rgb(66, 66, 66);">
+
+        <!-- Task Bar -->
+        <div id="task-bar" class="row g-0" style="width: 100%; height: 30px;">
+            <div class="col-11 g-0" style="height: 30px;">a
+            </div>
+            <!-- Close Button -->
+            <div class="col-auto ms-auto" style="width: 30px;">
+                <button id="task-bar-close-button" onclick="window.close()" style="width: 30px; height: 100%">×</button>
+            </div>
+        </div>
+        <!-- Backup Plans -->
+        <div id="task-bar" class="row g-0" style="width: 100%; height: 30px;"></div>
     </body>
+    <!-- <script src="app.js"></script> -->
 </html>
