@@ -594,8 +594,6 @@ class client (paramiko.SSHClient):
             self.copied_size += size
             self.files_sent  += 1
 
-            print('test', self.copied_size, self.files_sent, self.checked_size)
-
         except Exception as e:
                 
             log(f'{origin_path} ─────────> {self.host}:{target_path}:', e, header='error', verbose=False, log_path=log_path)
